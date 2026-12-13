@@ -19,6 +19,7 @@ import { ContactDetails } from "@/components/react/contact-details";
 import { uiText } from "@/lib/ui-strings";
 import { type ContactChannel, type ContactFormOverrides } from "@/lib/contact";
 import { type Locale } from "@/sanity/lib/locale";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 interface Props {
   locale: Locale;
@@ -59,6 +60,7 @@ const channelsTitle =
 ---
 
 <section
+  {...themeRegion("contact")}
   class:list={[
     "container mx-auto px-4 py-12 md:py-16",
     hasChannels ? "max-w-5xl" : "max-w-2xl",
@@ -88,7 +90,7 @@ const channelsTitle =
       hasChannels && "grid gap-6 md:grid-cols-[minmax(0,1fr)_20rem] md:items-start",
     ]}
   >
-    <div class="rounded-xl border border-border bg-card p-6 shadow-sm md:p-8">
+    <div {...themeRegion("contactForm")} class="rounded-xl border border-border bg-card p-6 shadow-sm md:p-8">
       <ContactForm
         client:load
         endpoint={endpoint}

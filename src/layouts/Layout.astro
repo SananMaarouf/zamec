@@ -10,6 +10,7 @@ import { loadTheme } from "@/sanity/lib/theme-query";
 import { themeFontsHref, themeToCss } from "@/lib/theme";
 import { resolveLocale, localizedPath, type Locale } from "@/sanity/lib/locale";
 import { uiText } from "@/lib/ui-strings";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 interface Props {
   locale?: Locale | string;
@@ -128,11 +129,40 @@ if (contactInNav && !menu.some((item) => item.url === contactUrl)) {
     />
     {themeCss && <style is:inline set:html={themeCss} />}
     <script is:inline>
-      const theme = localStorage.getItem("theme") === "dark" ? "dark" : "light";
-      document.documentElement.classList.toggle("dark", theme === "dark");
+      // In the Studio site preview the light/dark mode is fixed by the query,
+      // not by (and never written to) the visitor's localStorage. The query is
+      // only honoured after the bridge has completed its strict handshake,
+      // marked in sessionStorage; before that an ordinary public or same-origin
+      // embed that merely appends the query keeps the normal stored preference.
+      (() => {
+        const params = new URLSearchParams(location.search);
+        let previewMode = null;
+        if (window.parent !== window && params.get("__themePreview") === "1") {
+          try {
+            if (sessionStorage.getItem("__themePreviewHandshake") === "1") {
+              previewMode = params.get("__themePreviewMode");
+            }
+          } catch {
+            // Storage unavailable: fall through to the normal preference.
+          }
+        }
+        let stored = null;
+        try {
+          stored = localStorage.getItem("theme");
+        } catch {
+          // Private/blocked storage: light is the safe default.
+        }
+        const theme =
+          previewMode === "dark" || previewMode === "light"
+            ? previewMode
+            : stored === "dark"
+              ? "dark"
+              : "light";
+        document.documentElement.classList.toggle("dark", theme === "dark");
+      })();
     </script>
   </head>
-  <body class="min-h-screen flex flex-col">
+  <body class="min-h-screen flex flex-col" {...themeRegion("page")}>
     <Navbar
       client:load
       logo={{
@@ -144,7 +174,7 @@ if (contactInNav && !menu.some((item) => item.url === contactUrl)) {
       <LanguageSwitch size="sm" />
       <LanguageSwitch slot="mobileExtras" />
     </Navbar>
-    <main class="flex-1">
+    <main class="flex-1" {...themeRegion("pageContent")}>
       {isHome && <h1 class="sr-only">{navTitle}</h1>}
       <slot />
     </main>
@@ -172,6 +202,11 @@ if (contactInNav && !menu.some((item) => item.url === contactUrl)) {
           mo.observe(document.body, { childList: true, subtree: true });
         }
       })();
+    </script>
+    <script>
+      // Preview-only bridge: exits immediately unless embedded, marked and
+      // given an explicit Studio origin (see the module header).
+      import "@/lib/site-theme-preview";
     </script>
   </body>
 </html>

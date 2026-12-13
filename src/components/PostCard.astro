@@ -1,6 +1,7 @@
 ---
 import { localizedPath, type Locale } from "@/sanity/lib/locale";
 import { urlForImage } from "@/sanity/lib/url-for-image";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 interface Props {
   title: string;
@@ -27,6 +28,7 @@ const yearLabel = producedAt ?? null;
 ---
 <a
   href={href}
+  {...themeRegion("postCard")}
   class="group flex flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-sm transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
 >
   {imgUrl && (

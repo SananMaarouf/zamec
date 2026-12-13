@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Locale } from "@/sanity/lib/locale";
 import type { ContactFormProps } from "@/lib/contact";
+import { isThemePreviewSearch } from "@/lib/theme-preview-protocol";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 // Every label and validation message is translated here rather than in the CMS:
 // the form is template-owned chrome, and `satisfies Record<Locale, unknown>`
@@ -141,6 +143,17 @@ const ContactForm = ({
       onChange: schema,
     },
     onSubmit: async ({ value, formApi }) => {
+      // Never send while embedded in the Studio preview, even before the
+      // bridge's strict handshake has installed its capture-phase submit
+      // guard. Ordinary top-level submissions are unaffected.
+      if (
+        typeof window !== "undefined" &&
+        window.parent !== window &&
+        isThemePreviewSearch(window.location.search)
+      ) {
+        return;
+      }
+
       setSubmitError(null);
 
       if (!endpoint) {
@@ -235,6 +248,7 @@ const ContactForm = ({
   return (
     <form
       noValidate
+      {...themeRegion("contactForm")}
       className={cn("flex flex-col gap-4", className)}
       onSubmit={(event) => {
         event.preventDefault();

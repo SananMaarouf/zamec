@@ -28,6 +28,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { ThemeSwitch } from "./theme-switcher";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 export interface MenuItem {
   title: string;
@@ -60,6 +61,7 @@ const Navbar = ({ logo, menu = [], children, mobileExtras }: NavbarProps) => {
   return (
     <section
       id="site-navbar"
+      {...themeRegion("header")}
       className="uppercase sticky top-0 z-50 bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60 border-b pt-4 pb-4"
     >
       <div className="container">

@@ -1,13 +1,21 @@
-import { useRef } from "react";
-import { Card, Flex, Grid, Stack, Text } from "@sanity/ui";
-import { set, unset, type ObjectInputProps } from "sanity";
+import { useRef, useState } from "react";
+import { Button, Card, Flex, Grid, Stack, Text } from "@sanity/ui";
+import {
+  set,
+  setIfMissing,
+  unset,
+  type FormPatch,
+  type ObjectInputProps,
+} from "sanity";
 import {
   ADVANCED_GROUP,
   DEFAULT_DARK_PALETTE,
   DEFAULT_LIGHT_PALETTE,
   THEME_TOKENS,
 } from "../../lib/theme-tokens";
+import { normalizePreviewHex } from "../../lib/theme-preview-protocol";
 import { toPickerValue } from "./color-swatch-input";
+import { SiteThemePreview } from "./site-theme-preview";
 
 const CORE_TOKENS = THEME_TOKENS.filter((t) => t.group !== ADVANCED_GROUP);
 const ADVANCED_TOKENS = THEME_TOKENS.filter((t) => t.group === ADVANCED_GROUP);
@@ -15,41 +23,42 @@ const ADVANCED_TOKENS = THEME_TOKENS.filter((t) => t.group === ADVANCED_GROUP);
 /** Sanity token name (`card-foreground`) -> field name (`cardForeground`). */
 const FIELD_FOR = new Map(THEME_TOKENS.map((t) => [t.name, t.field]));
 
-const RING = "0 0 0 2px var(--card-focus-ring-color, #2276fc)";
-
 /**
- * Custom input for `themePalette`: shows the palette as a small site preview
- * plus a swatch grid, then renders the regular fields underneath.
+ * Custom input for `themePalette`: a swatch grid plus an action that opens the
+ * real Astro site in a large preview dialog, then the regular fields below.
  *
- * Every color in the preview and every swatch is editable in place — clicking
- * one opens the browser color picker and writes straight to the matching field,
- * so checking a change no longer means scrolling down to the field list and
- * back up to the preview. Shift-click (or the ↺ button) clears a token back to
- * the starter color.
+ * Every swatch is editable in place — clicking one opens the browser color
+ * picker and writes straight to the matching field. Shift-click (or the
+ * dialog's Reset button) clears a token back to the starter color.
  *
- * Mode-agnostic on purpose — the preview paints itself with the palette it is
- * given. Which starter palette unset tokens fall back to comes from the field's
- * `options.mode` (`emphasis`/`dark`), so the dark object does not preview with
- * light defaults.
+ * Mode-agnostic on purpose — which starter palette unset tokens fall back to
+ * comes from the field's `options.mode` (`dark`), so the dark object does not
+ * preview with light defaults.
  */
 export function PalettePreview(props: ObjectInputProps) {
   const values = (props.value ?? {}) as Record<string, unknown>;
-  const readOnly = props.readOnly;
+  const readOnly = Boolean(props.readOnly);
 
   const mode = (props.schemaType.options as { mode?: string } | undefined)?.mode;
-  const fallback = mode === "dark" ? DEFAULT_DARK_PALETTE : DEFAULT_LIGHT_PALETTE;
+  const fallback =
+    mode === "dark" ? DEFAULT_DARK_PALETTE : DEFAULT_LIGHT_PALETTE;
 
   // Values are keyed by Sanity field name (`cardForeground`), the rest of the
-  // codebase talks in CSS token names (`card-foreground`).
+  // codebase talks in CSS token names (`card-foreground`). Only a valid hex
+  // counts as "stored"; anything else falls through to the starter color.
   const stored = (tokenName: string): string | null => {
     const raw = values[FIELD_FOR.get(tokenName) ?? tokenName];
-    if (typeof raw === "string") return raw;
-    const hex = (raw as { hex?: unknown } | undefined)?.hex;
-    return typeof hex === "string" ? hex : null;
+    const candidate =
+      typeof raw === "string"
+        ? raw
+        : (raw as { hex?: unknown } | undefined)?.hex;
+    return normalizePreviewHex(candidate);
   };
 
   const color = (tokenName: string) =>
-    stored(tokenName) ?? fallback[tokenName] ?? "transparent";
+    stored(tokenName) ??
+    normalizePreviewHex(fallback[tokenName]) ??
+    "transparent";
 
   // One shared, invisible <input type="color">. Its value is set imperatively
   // right before opening, because React state would not land before the dialog
@@ -57,17 +66,35 @@ export function PalettePreview(props: ObjectInputProps) {
   const pickerRef = useRef<HTMLInputElement>(null);
   const activeRef = useRef<string | null>(null);
 
+  // Effective palette for the site dialog: every token resolves to its stored
+  // value or the starter fallback for this mode.
+  const effectivePalette: Record<string, string> = Object.fromEntries(
+    THEME_TOKENS.map((token) => [token.name, color(token.name)]),
+  );
+  const storedTokens = new Set(
+    THEME_TOKENS.filter((token) => stored(token.name) !== null).map(
+      (token) => token.name,
+    ),
+  );
+
+  const [previewOpen, setPreviewOpen] = useState(false);
+
   const commit = (field: string, hex: string) => {
-    const next = hex.toLowerCase();
-    props.onChange(
-      values._type
-        ? set(next, [field])
-        : set({ ...values, _type: props.schemaType.name, [field]: next }),
-    );
+    if (readOnly) return;
+    const next = normalizePreviewHex(hex);
+    if (!next) return;
+    // Granular patches only: create the object type if the field has never been
+    // filled, then set the one changed token.
+    const patches: FormPatch[] = values._type
+      ? []
+      : [setIfMissing({ _type: props.schemaType.name })];
+    patches.push(set(next, [field]));
+    props.onChange(patches);
   };
 
   const clear = (field: string) => {
-    if (values._type) props.onChange(unset([field]));
+    if (readOnly) return;
+    props.onChange(unset([field]));
   };
 
   const openPicker = (tokenName: string) => {
@@ -78,6 +105,16 @@ export function PalettePreview(props: ObjectInputProps) {
     activeRef.current = field;
     input.value = toPickerValue(color(tokenName));
     input.click();
+  };
+
+  const editToken = (tokenName: string, hex: string) => {
+    const field = FIELD_FOR.get(tokenName);
+    if (field) commit(field, hex);
+  };
+
+  const resetToken = (tokenName: string) => {
+    const field = FIELD_FOR.get(tokenName);
+    if (field) clear(field);
   };
 
   return (
@@ -100,98 +137,31 @@ export function PalettePreview(props: ObjectInputProps) {
         }}
       />
 
-      <Card
-        padding={5}
-        style={{
-          background: color("background"),
-          border: `1px solid ${color("border")}`,
-          borderRadius: 8,
-        }}
-      >
-        <Stack gap={4}>
-          <Text size={2} weight="semibold" style={{ color: color("foreground") }}>
-            Preview
-          </Text>
-          <Card
-            padding={4}
-            style={{
-              background: color("card"),
-              border: `1px solid ${color("border")}`,
-              borderRadius: 6,
-            }}
-          >
-            <Stack gap={3}>
-              <Text
-                size={1}
-                style={{ color: color("card-foreground"), cursor: readOnly ? "default" : "pointer" }}
-                onClick={() => openPicker("card-foreground")}
-                title="Card text — click to change"
-              >
-                Card title
-              </Text>
-              <Text
-                size={1}
-                style={{
-                  color: color("muted-foreground"),
-                  cursor: readOnly ? "default" : "pointer",
-                }}
-                onClick={() => openPicker("muted-foreground")}
-                title="Secondary text — click to change"
-              >
-                Secondary text on a card
-              </Text>
-              <Flex gap={2} wrap="wrap">
-                <span
-                  onClick={() => openPicker("primary")}
-                  title="Primary — click to change"
-                  style={{
-                    background: color("primary"),
-                    color: color("primary-foreground"),
-                    borderRadius: 999,
-                    cursor: readOnly ? "default" : "pointer",
-                    fontSize: 13,
-                    padding: "6px 14px",
-                  }}
-                >
-                  Primary
-                </span>
-                <span
-                  onClick={() => openPicker("secondary")}
-                  title="Secondary — click to change"
-                  style={{
-                    background: color("secondary"),
-                    color: color("secondary-foreground"),
-                    borderRadius: 999,
-                    cursor: readOnly ? "default" : "pointer",
-                    fontSize: 13,
-                    padding: "6px 14px",
-                  }}
-                >
-                  Secondary
-                </span>
-                <span
-                  onClick={() => openPicker("accent")}
-                  title="Accent — click to change"
-                  style={{
-                    background: color("accent"),
-                    color: color("accent-foreground"),
-                    borderRadius: 999,
-                    cursor: readOnly ? "default" : "pointer",
-                    fontSize: 13,
-                    padding: "6px 14px",
-                  }}
-                >
-                  Accent
-                </span>
-              </Flex>
-            </Stack>
-          </Card>
-        </Stack>
+      <Card padding={5} border>
+        <Flex align="center" justify="space-between" gap={4} wrap="wrap">
+          <Stack gap={2} style={{ flex: "1 1 18rem", minWidth: 0 }}>
+            <Text size={2} weight="semibold">
+              Preview on the real site
+            </Text>
+            <Text muted size={1}>
+              Opens published pages with this draft palette applied locally in
+              the preview. Browse the site, or switch to Pick colors and click a
+              header, card, article, footer or form to edit the tokens it uses.
+            </Text>
+          </Stack>
+          <Button
+            text="Open site preview"
+            tone="primary"
+            onClick={() => setPreviewOpen(true)}
+          />
+        </Flex>
       </Card>
 
       <Text muted size={0}>
-        Click any color above or any swatch below to change it. Shift-click a
-        swatch to go back to the starter color.
+        Click any swatch below to change it. Shift-click a swatch to go back to
+        the starter color. Reset in the site inspector also clears the stored
+        token. The published site keeps its current colors until you publish and
+        rebuild.
       </Text>
 
       <Grid gridTemplateColumns={[2, 2, 3]} gap={2}>
@@ -278,6 +248,18 @@ export function PalettePreview(props: ObjectInputProps) {
       </Stack>
 
       {props.renderDefault(props)}
+
+      {previewOpen ? (
+        <SiteThemePreview
+          mode={mode === "dark" ? "dark" : "light"}
+          palette={effectivePalette}
+          storedTokens={storedTokens}
+          readOnly={readOnly}
+          onEdit={editToken}
+          onReset={resetToken}
+          onClose={() => setPreviewOpen(false)}
+        />
+      ) : null}
     </Stack>
   );
 }
