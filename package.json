@@ -26,8 +26,8 @@
     "sanity:codegen": "npm run sanity:extract && npm run sanity:typegen"
   },
   "dependencies": {
-    "@astrojs/react": "^7.1.0",
-    "@astrojs/sitemap": "^3.7.4",
+    "@astrojs/react": "^7.1.10",
+    "@astrojs/sitemap": "^3.7.8",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-label": "^2.1.8",
@@ -38,7 +38,7 @@
     "@sanity/image-url": "^2.0.2",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-form": "^1.33.5",
-    "astro": "^7.4.0",
+    "astro": "^7.5.1",
     "astro-portabletext": "^0.12.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -52,7 +52,7 @@
     "zod": "4.4.3"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.10",
+    "@astrojs/check": "^0.9.12",
     "@sanity/cli": "^8.0.0",
     "@tailwindcss/typography": "^0.5.19",
     "@types/node": "^25.7.0",

@@ -4,6 +4,9 @@ import { uiText } from "@/lib/ui-strings";
 import PortableText from "@/components/PortableText.astro";
 import PostImageGallery from "@/components/PostImageGallery.astro";
 import { urlForImage } from "@/sanity/lib/url-for-image";
+import type { POST_BY_SLUG_QUERY_RESULT } from "@/sanity/sanity.types";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface Props {
   post: any;
@@ -12,20 +15,16 @@ interface Props {
 
 const { post, locale } = Astro.props;
 
-// Two years, both already stored as plain four-digit numbers (see the post
-// schema): the year the work was made, and — only when it has been shown — the
-// year it was exhibited. Nothing else about a date is meaningful on a work.
+// The produced year is already stored as a plain four-digit number (see the
+// post schema). Nothing else about a date is meaningful on a work.
 const producedYear: number | null = post?.producedAt ?? null;
-const displayedYear: number | null = post?.displayedAt ?? null;
 
-// Under the images: the details on the left, the years pushed to the right
-// edge, the physical size on the line below. Any of them can be empty.
+// Under the images: the details on the left, the produced year pushed to the
+// right edge, the physical size on the line below. Any of them can be empty.
 // A trailing comma an editor left on the details line is dropped so it does not
 // dangle at the end of the line.
 const detailsText = (post?.details ?? "").trim().replace(/[,;]\s*$/, "");
-const hasMeta = Boolean(
-  detailsText || producedYear || displayedYear || post?.size
-);
+const hasMeta = Boolean(detailsText || producedYear || post?.size);
 
 // Cover image if set, otherwise the first gallery image. The cover is dropped
 // from the grid below so the same picture never appears twice.
@@ -73,8 +72,25 @@ const previousLabel = uiText("previousPost", locale);
 const nextLabel = uiText("nextPost", locale);
 const allPostsLabel = uiText("allPosts", locale);
 const producedLabel = uiText("producedYear", locale);
-const exhibitedLabel = uiText("exhibitedYear", locale);
+const exhibitedAtHeading = uiText("exhibitedAtHeading", locale);
 const sizeLabel = uiText("size", locale);
+
+// Exhibitions arrive already filtered by the query (hidden entries are left
+// out there, and a missing switch counts as visible). Keeping the order the
+// editor gave them; an entry without a name has nothing to show.
+const queriedExhibitions: NonNullable<POST_BY_SLUG_QUERY_RESULT>["exhibitedAt"] =
+  post?.exhibitedAt ?? null;
+const exhibitions = (queriedExhibitions ?? []).filter((entry) => entry?.name);
+
+// The footer links wear the same primary button look as the mobile menu
+// trigger. `buttonVariants` supplies the colour, radius, hover and focus ring;
+// only the size is adapted here, because these carry text rather than an icon:
+// a fixed height becomes a 48px minimum, the width follows the row's flex
+// layout, and titles may truncate instead of forcing the row to scroll.
+const postNavLinkClass = cn(
+  buttonVariants(),
+  "group h-auto min-h-12 flex-1 basis-64 min-w-0 shrink gap-3 px-4 py-3 has-[>svg]:px-4 whitespace-normal text-center",
+);
 ---
 
 <article
@@ -112,9 +128,9 @@ const sizeLabel = uiText("size", locale);
       two rows, each cell placed explicitly so a missing value never pulls the
       next one up into its slot:
         details   | produced year
-        size      | displayed year
-      The right column is right-aligned, which puts the years on the content
-      edge. Line breaks in the details are the editor's own, so they are
+        size      |
+      The right column is right-aligned, which puts the produced year on the
+      content edge. Line breaks in the details are the editor's own, so they are
       preserved rather than collapsed. Prose's paragraph margins are cancelled
       on the direct children — a plain `m-0` class loses to the prose rule, the
       child selector does not — because the grid gap sets the spacing here. */}
@@ -134,16 +150,52 @@ const sizeLabel = uiText("size", locale);
             {sizeLabel} {post.size}
           </p>
         )}
-        {displayedYear && (
-          <p class="col-start-2 row-start-2 text-right tabular-nums">
-            {exhibitedLabel} {displayedYear}
-          </p>
-        )}
       </div>
     )
   }
 
   {post.body && <PortableText value={post.body} />}
+
+  {
+    exhibitions.length > 0 && (
+      <section class="not-prose mt-10">
+        <h2 class="text-xl font-semibold tracking-tight">
+          {exhibitedAtHeading}
+        </h2>
+        <ul role="list" class="mt-4 space-y-5">
+          {exhibitions.map((entry) => (
+            <li>
+              <p class="m-0">
+                {entry.year && (
+                  <span class="tabular-nums">{entry.year}</span>
+                )}
+                {entry.year && entry.name && (
+                  <span aria-hidden="true"> — </span>
+                )}
+                <span class="font-medium">{entry.name}</span>
+                {entry.description && (
+                  <>
+                    <span aria-hidden="true"> </span>
+                    <span>{entry.description}</span>
+                  </>
+                )}
+                {entry.location && (
+                  <>
+                    <span aria-hidden="true">
+                      {entry.description && /[.,;:!?]\s*$/.test(entry.description)
+                        ? " "
+                        : ", "}
+                    </span>
+                    <span class="text-muted-foreground">{entry.location}</span>
+                  </>
+                )}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
 
   {
     post.categories?.length > 0 && (
@@ -173,7 +225,7 @@ const sizeLabel = uiText("size", locale);
         previousHref ? (
           <a
             href={previousHref}
-            class="group flex flex-1 basis-64 items-center justify-center gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            class={postNavLinkClass}
           >
             <svg
               viewBox="0 0 24 24"
@@ -188,10 +240,10 @@ const sizeLabel = uiText("size", locale);
               <path d="M19 12H5M11 18l-6-6 6-6" />
             </svg>
             <span class="flex min-w-0 flex-col items-center">
-              <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <span class="text-xs font-medium uppercase tracking-wide">
                 {previousLabel}
               </span>
-              <span class="truncate font-semibold transition-colors group-hover:text-primary">
+              <span class="max-w-full truncate font-semibold">
                 {previous.title}
               </span>
             </span>
@@ -199,7 +251,7 @@ const sizeLabel = uiText("size", locale);
         ) : (
           <a
             href={indexHref}
-            class="group flex flex-1 basis-64 items-center justify-center gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            class={postNavLinkClass}
           >
             <svg
               viewBox="0 0 24 24"
@@ -216,7 +268,7 @@ const sizeLabel = uiText("size", locale);
               <rect x="3" y="14" width="7" height="7" rx="1" />
               <rect x="14" y="14" width="7" height="7" rx="1" />
             </svg>
-            <span class="font-semibold transition-colors group-hover:text-primary">
+            <span class="max-w-full truncate font-semibold">
               {allPostsLabel}
             </span>
           </a>
@@ -226,13 +278,13 @@ const sizeLabel = uiText("size", locale);
         nextHref && (
           <a
             href={nextHref}
-            class="group flex flex-1 basis-64 items-center justify-center gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            class={postNavLinkClass}
           >
             <span class="flex min-w-0 flex-col items-center">
-              <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <span class="text-xs font-medium uppercase tracking-wide">
                 {nextLabel}
               </span>
-              <span class="truncate font-semibold transition-colors group-hover:text-primary">
+              <span class="max-w-full truncate font-semibold">
                 {next.title}
               </span>
             </span>

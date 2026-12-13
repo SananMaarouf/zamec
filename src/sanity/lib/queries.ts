@@ -24,15 +24,41 @@ export const POST_BY_SLUG_QUERY = defineQuery(`
   *[_type == "post" && slug.current == $slug][0]{
     "title":       coalesce(title[language == $locale][0].value, title[0].value),
     "body":        coalesce(body[language == $locale][0].value,  body[0].value),
-    // Short line under the images: materials, year, exhibition. Size is
-    // language-neutral, so it is read as-is.
+    // Short line under the images: materials. Size is language-neutral, so it
+    // is read as-is.
     "details":     coalesce(details[language == $locale][0].value, details[0].value),
     size,
     // Optional hand-written description; the page falls back to the opening of
     // the body text when this is empty.
     "seoDescription": coalesce(seoDescription[language == $locale][0].value, seoDescription[0].value),
     producedAt,
-    displayedAt,
+    // Only the exhibitions the editor has left visible, in editor order. A
+    // missing visible value means the entry predates the switch and is shown.
+    // Each localized text resolves the requested language first, then an older
+    // language-keyed row, then the first nonempty translation, then the legacy
+    // plain string, so entries authored before localization keep rendering.
+    "exhibitedAt": exhibitedAt[visible != false]{
+      _key,
+      year,
+      "name": coalesce(
+        nameTranslations[language == $locale && value != null && value != ""][0].value,
+        nameTranslations[_key == $locale && value != null && value != ""][0].value,
+        nameTranslations[value != null && value != ""][0].value,
+        name
+      ),
+      "description": coalesce(
+        descriptionTranslations[language == $locale && value != null && value != ""][0].value,
+        descriptionTranslations[_key == $locale && value != null && value != ""][0].value,
+        descriptionTranslations[value != null && value != ""][0].value,
+        description
+      ),
+      "location": coalesce(
+        locationTranslations[language == $locale && value != null && value != ""][0].value,
+        locationTranslations[_key == $locale && value != null && value != ""][0].value,
+        locationTranslations[value != null && value != ""][0].value,
+        location
+      )
+    },
     // The document's own creation time, used only for the article metadata's
     // published_time; it is not shown anywhere on the page.
     "_createdAt": _createdAt,

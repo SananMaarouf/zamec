@@ -102,7 +102,7 @@ export const postType = defineType({
       title: "Details",
       type: "internationalizedArrayText",
       description:
-        'The short text that sits directly under the images: the materials. Around 150 characters, 250 at most. The years have their own fields below (Produced at and Displayed at), so they are not written here. Line breaks are kept, so a longer list of materials can run over two lines:\n\n"glazed stoneware and wood,\nhoggstabb"',
+        'The short text that sits directly under the images: the materials. Around 150 characters, 250 at most. The years have their own fields below (Produced at and Exhibited at), so they are not written here. Line breaks are kept, so a longer list of materials can run over two lines:\n\n"glazed stoneware and wood,\nhoggstabb"',
       validation: (rule) =>
         rule
           .custom((items: any) =>
@@ -150,14 +150,134 @@ export const postType = defineType({
       name: "displayedAt",
       title: "Displayed at",
       type: "number",
+      hidden: true,
+      readOnly: true,
+      deprecated: {
+        reason:
+          "Use the Exhibited at list instead. It records each exhibition's year, name, location and description, and only the entries you leave visible are shown on the post page.",
+      },
+    }),
+    defineField({
+      name: "exhibitedAt",
+      title: "Exhibited at",
+      type: "array",
       description:
-        "The year the work was shown in an exhibition, if it has been. Leave it empty when the work has not been exhibited. Shown under the production year; also here only the year is displayed.",
-      validation: (rule) =>
-        rule
-          .integer()
-          .min(1900)
-          .max(2100)
-          .warning("That does not look like four-digit year."),
+        "Every exhibition this work has been part of, one entry each. The entries keep the order you put them in on the post page. Use the switch on an entry to keep it here without showing it on the site.",
+      of: [
+        defineArrayMember({
+          type: "object",
+          name: "exhibition",
+          fields: [
+            defineField({
+              name: "year",
+              title: "Year",
+              type: "number",
+              description:
+                "The year the exhibition took place, written as four digits (2024).",
+              validation: (rule) =>
+                rule
+                  .required()
+                  .integer()
+                  .min(1900)
+                  .max(2100)
+                  .error("Enter a four-digit year, for example 2024."),
+            }),
+            defineField({
+              name: "nameTranslations",
+              title: "Exhibition name",
+              type: "internationalizedArrayString",
+              description:
+                'The name of the exhibition in English and Norwegian Bokmål, for example "Hidden Stone". Fill at least one language. If one is empty, the post page falls back to the other language, then to any older plain-text name.',
+              validation: (rule) =>
+                rule.custom((items: any, context: any) => {
+                  const hasTranslation =
+                    Array.isArray(items) &&
+                    items.some(
+                      (item) =>
+                        typeof item?.value === "string" &&
+                        item.value.trim() !== "",
+                    );
+                  const legacyName = context?.parent?.name;
+                  const hasLegacy =
+                    typeof legacyName === "string" && legacyName.trim() !== "";
+                  return hasTranslation || hasLegacy
+                    ? true
+                    : "Add the exhibition name in at least one language.";
+                }),
+            }),
+            defineField({
+              name: "name",
+              title: "Exhibition name (legacy)",
+              type: "string",
+              hidden: true,
+              readOnly: true,
+            }),
+            defineField({
+              name: "descriptionTranslations",
+              title: "Description",
+              type: "internationalizedArrayText",
+              description:
+                "Optional longer text about the exhibition in English and Norwegian Bokmål. If one language is empty, the post page falls back to the other language, then to any older plain-text description. Line breaks are kept.",
+            }),
+            defineField({
+              name: "description",
+              title: "Description (legacy)",
+              type: "text",
+              hidden: true,
+              readOnly: true,
+            }),
+            defineField({
+              name: "locationTranslations",
+              title: "Location",
+              type: "internationalizedArrayString",
+              description:
+                'Where the exhibition took place, in English and Norwegian Bokmål, for example "Hoggstabb" or "Oslo". If one language is empty, the post page falls back to the other language, then to any older plain-text location.',
+            }),
+            defineField({
+              name: "location",
+              title: "Location (legacy)",
+              type: "string",
+              hidden: true,
+              readOnly: true,
+            }),
+            defineField({
+              name: "visible",
+              title: "Show on site",
+              type: "boolean",
+              description:
+                "On by default. Switch it off to keep this entry in the Studio but hide it from the post page.",
+              initialValue: true,
+            }),
+          ],
+          preview: {
+            select: {
+              names: "nameTranslations",
+              legacyName: "name",
+              locations: "locationTranslations",
+              legacyLocation: "location",
+              year: "year",
+              visible: "visible",
+            },
+            prepare({ names, legacyName, locations, legacyLocation, year, visible }) {
+              const name =
+                englishText(names as I18nStringItem[] | null) ||
+                (typeof legacyName === "string" ? legacyName.trim() : "");
+              const location =
+                englishText(locations as I18nStringItem[] | null) ||
+                (typeof legacyLocation === "string"
+                  ? legacyLocation.trim()
+                  : "");
+              const title = [name, year ? `(${year})` : ""]
+                .filter(Boolean)
+                .join(" ");
+              const subtitle = [location, visible === false ? "Hidden" : ""]
+                .filter(Boolean)
+                .join(" · ");
+              return { title: title || "Exhibition", subtitle };
+            },
+          },
+        }),
+      ],
     }),
     defineField({
       name: "body",
