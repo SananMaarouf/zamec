@@ -7,6 +7,7 @@ import { urlForImage } from "@/sanity/lib/url-for-image";
 import type { POST_BY_SLUG_QUERY_RESULT } from "@/sanity/sanity.types";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 interface Props {
   post: any;
@@ -94,6 +95,7 @@ const postNavLinkClass = cn(
 ---
 
 <article
+  {...themeRegion("article")}
   class="container mx-auto px-4 py-10 max-w-3xl prose dark:prose-invert"
 >
   <h1 class="text-center">{post.title}</h1>
@@ -199,7 +201,7 @@ const postNavLinkClass = cn(
 
   {
     post.categories?.length > 0 && (
-      <ul class="not-prose flex flex-wrap justify-start gap-2 mt-8">
+      <ul {...themeRegion("articleTags")} class="not-prose flex flex-wrap justify-start gap-2 mt-8">
         {post.categories.map((c: any) => (
           <li>
             <a
@@ -219,7 +221,7 @@ const postNavLinkClass = cn(
       list has no previous post, so that slot links back to the index instead.
       The publish date lives in the meta block under the images, so it is not
       repeated here. */}
-  <footer class="not-prose mt-12 border-t border-border pt-5">
+  <footer {...themeRegion("articleNavigation")} class="not-prose mt-12 border-t border-border pt-5">
     <nav class="flex flex-wrap gap-3" aria-label={uiText("postNavigation", locale)}>
       {
         previousHref ? (

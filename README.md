@@ -370,6 +370,82 @@ Other notes:
   field name is derived), add the matching `--token` to `global.css`, then run
   `npm run sanity:codegen`.
 
+### Site preview (real pages, draft colors)
+
+**Theme → Colors → Open site preview** opens the published Astro site in a large
+Studio dialog. It is the actual site, not a mock: the header, gallery, article,
+footer, 404 and contact form are the normal templates.
+
+- **Browse** navigates the site normally (Home/Contact shortcuts are included).
+  Internal links keep the preview marker; external links, `target="_blank"` and
+  non-HTML assets are blocked so the iframe stays on this site.
+- **Pick colors** overlays hover/selection outlines on annotated regions. Click
+  a region (header, gallery tile, tile title, article, footer, contact form, …)
+  to open its named, applicable tokens in the inspector with a native color
+  control, current hex and reset. The list comes from explicit
+  `data-theme-region` / `data-theme-tokens` annotations in the components — not
+  from comparing computed colors.
+- The dialog is fixed to the palette (light or dark) it was opened from. Draft
+  palette values are applied as inline CSS custom properties inside the iframe
+  only; all tokens, including fallbacks, are sent, while fonts/radius stay as
+  published.
+- The icon-only swatch grid remains keyboard accessible, so every token —
+  including charts, sidebar and gradients — is still editable in the Studio.
+
+Safety and scope:
+
+- The site bridge only becomes active when the page is embedded in an iframe,
+  the URL carries `?__themePreview=1`, and a `theme-preview:apply` message has
+  arrived from the exact allowed Studio origin. Until that handshake it makes no
+  page changes.
+- postMessage uses strict `event.source`/`event.origin` checks on both sides and
+  fixed `targetOrigin` values. No drafts API, credentials or CMS writes are
+  involved; the iframe is sandboxed with `allow-scripts allow-same-origin`, and
+  theme switching, form submission and popups are disabled while previewing.
+- The site is still a static, published build. The dialog overlays unsaved draft
+  palette values locally; the draft itself is autosaved by Sanity, and the
+  published site changes only after **Publish** plus a rebuild/redeploy.
+
+Configuration:
+
+| Variable | Side | Purpose |
+|---|---|---|
+| `SANITY_STUDIO_THEME_PREVIEW_URL` | Studio env | Base URL of the Astro site to frame (e.g. `http://localhost:4321`, `https://www.example.com`). If unset, loopback Studio hosts default to `http://<host>:4321/`. |
+| `PUBLIC_THEME_STUDIO_ORIGIN` | Site build env | Exact Studio origin allowed to frame the site (e.g. `https://your-project.sanity.studio`). If unset, local loopback builds accept the standard `http://localhost:3333`, `http://127.0.0.1:3333` and `http://[::1]:3333` origins; a deployed site stays preview-inactive. |
+
+Framing on a deployed site:
+
+- The source `public/_headers` intentionally remains strict
+  (`X-Frame-Options: SAMEORIGIN`). At build time, `astro.config.mjs` rewrites the
+  generated `dist/_headers` **only** when `PUBLIC_THEME_STUDIO_ORIGIN` is one
+  exact valid origin (HTTPS, or HTTP on loopback). It replaces that one line
+  with `Content-Security-Policy: frame-ancestors 'self' <origin>` and leaves all
+  other headers untouched. With it unset, the build output is unchanged.
+- Headers added outside the static build — Cloudflare dashboard rules, a
+  reverse proxy, or another middleware — are not touched by this hook. Remove or
+  align their `X-Frame-Options` / CSP `frame-ancestors` for the Studio origin,
+  or the browser will refuse to render the iframe.
+- `astro dev` does not serve `_headers`, so local development needs no framing
+  setup.
+
+Local smoke test:
+
+1. Set `SANITY_STUDIO_THEME_PREVIEW_URL=http://localhost:4321` and (optionally)
+   `PUBLIC_THEME_STUDIO_ORIGIN=http://localhost:3333` in `.env`; restart both
+   servers.
+2. Run `npm run dev` and `npm run sanity:dev`; open **Theme → Colors**.
+3. Open the site preview, browse Home and Contact, then switch to **Pick
+   colors** and click the header, a gallery tile/title, article text, footer and
+   the contact form. Change a token, confirm the iframe updates, then Reset and
+   confirm the starter hex returns.
+4. Navigate to another internal page (handshake re-applies the latest palette)
+   and reload the iframe. A site that never handshakes shows the timeout with a
+   Retry button.
+
+Tests: `node --test tests/theme-preview-protocol.test.ts` covers the shared
+message allowlist/hex validation, spoofed-message rejection, URL marker
+preservation and the region→token mapping.
+
 ## File map (where to edit what)
 
 | Goal | File(s) |
@@ -382,6 +458,8 @@ Other notes:
 | Color tokens + starter palette | `src/lib/theme-tokens.ts` |
 | Google Fonts catalog (families, axis specs, fallback stacks) | `src/lib/google-fonts.ts` |
 | CMS palette + fonts → CSS variables / stylesheet URL | `src/lib/theme.ts`, `src/layouts/Layout.astro` |
+| Studio site preview (messages, bridge, dialog, regions) | `src/lib/theme-preview-protocol.ts`, `src/lib/theme-preview-regions.ts`, `src/lib/site-theme-preview.ts`, `src/sanity/components/site-theme-preview.tsx` |
+| Built `_headers` framing rewrite | `astro.config.mjs` (`themePreviewHeaders`) |
 | Memoized theme fetch | `src/sanity/lib/theme-query.ts` |
 | Studio inputs for the palette | `src/sanity/components/palette-preview.tsx`, `src/sanity/components/color-swatch-input.tsx` |
 | Studio inputs for the fonts | `src/sanity/components/fonts-preview.tsx`, `src/sanity/components/font-select-input.tsx`, `src/sanity/components/load-google-font.ts` |

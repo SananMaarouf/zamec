@@ -1,6 +1,7 @@
 ---
 import { localizedPath, type Locale } from "@/sanity/lib/locale";
 import { uiText } from "@/lib/ui-strings";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 interface Props {
   locale: Locale;
@@ -16,7 +17,7 @@ const buttonBase =
   "inline-flex h-10 items-center justify-center rounded-md px-6 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 ---
 
-<section class="container mx-auto flex min-h-[55vh] max-w-2xl flex-col items-center justify-center px-4 py-20 text-center">
+<section {...themeRegion("notFound")} class="container mx-auto flex min-h-[55vh] max-w-2xl flex-col items-center justify-center px-4 py-20 text-center">
   <p
     class="font-heading text-7xl font-bold leading-none tracking-tight text-primary sm:text-8xl"
     aria-hidden="true"

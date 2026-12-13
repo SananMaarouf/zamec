@@ -2,6 +2,7 @@
 import { loadQuery } from "@/sanity/lib/load-query";
 import { FOOTER_QUERY } from "@/sanity/lib/queries";
 import { resolveLocale } from "@/sanity/lib/locale";
+import { themeRegion } from "@/lib/theme-preview-regions";
 
 const locale = resolveLocale(Astro.currentLocale);
 
@@ -10,7 +11,7 @@ const { data: footer } = await loadQuery<any>({
   params: { locale },
 });
 ---
-<footer class="border-t border-border bg-muted/40">
+<footer {...themeRegion("footer")} class="border-t border-border bg-muted/40">
   <div class="container mx-auto grid gap-8 px-4 py-12 text-sm sm:grid-cols-2 lg:grid-cols-4">
     {footer?.address && (
       <div>
