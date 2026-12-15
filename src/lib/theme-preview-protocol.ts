@@ -382,6 +382,38 @@ export function normalizeStudioOrigin(value: unknown): string | null {
   return url.origin;
 }
 
+/**
+ * Build the CSP `frame-ancestors` origin list for the built `_headers`.
+ *
+ * The immediate parent is the Studio origin. Some hosts (notably the
+ * `sanity.io` Dashboard) embed the Studio in turn, and CSP requires every
+ * ancestor in the chain to be allowlisted, so an optional extra ancestor origin
+ * may be configured. It is validated by the same strict origin rule and is
+ * ignored (with `invalidAncestor`) unless the Studio origin is valid. The list
+ * is deduplicated; a non-string/empty ancestor means "standalone Studio".
+ */
+export function resolveFrameAncestorOrigins(
+  studioValue: unknown,
+  ancestorValue: unknown,
+): { origins: string[] | null; invalidAncestor: boolean } {
+  const studio = normalizeStudioOrigin(studioValue);
+  if (!studio) return { origins: null, invalidAncestor: false };
+
+  if (ancestorValue === undefined || ancestorValue === null) {
+    return { origins: [studio], invalidAncestor: false };
+  }
+  if (typeof ancestorValue === "string" && !ancestorValue.trim()) {
+    return { origins: [studio], invalidAncestor: false };
+  }
+
+  const ancestor = normalizeStudioOrigin(ancestorValue);
+  if (!ancestor) return { origins: [studio], invalidAncestor: true };
+  return {
+    origins: ancestor === studio ? [studio] : [studio, ancestor],
+    invalidAncestor: false,
+  };
+}
+
 /** Normalize the configured preview site URL (origin + optional base path). */
 export function normalizePreviewSiteUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
