@@ -416,6 +416,7 @@ Configuration:
 |---|---|---|
 | `SANITY_STUDIO_THEME_PREVIEW_URL` | Studio env | Base URL of the Astro site to frame (e.g. `http://localhost:4321`, `https://www.example.com`). If unset, loopback Studio hosts default to `http://<host>:4321/`. |
 | `PUBLIC_THEME_STUDIO_ORIGIN` | Site build env | Exact Studio origin allowed to frame the site (e.g. `https://your-project.sanity.studio`). If unset, local loopback builds accept the standard `http://localhost:3333`, `http://127.0.0.1:3333` and `http://[::1]:3333` origins; a deployed site stays preview-inactive. |
+| `PUBLIC_THEME_STUDIO_ANCESTOR_ORIGIN` | Site build env | Optional exact origin of a page that embeds the Studio, when the Studio is not standalone (e.g. `https://www.sanity.io` for the Sanity Dashboard). Added to `frame-ancestors` only when `PUBLIC_THEME_STUDIO_ORIGIN` is valid; a full page URL or wildcard is ignored. |
 
 Framing on a deployed site:
 
@@ -423,12 +424,22 @@ Framing on a deployed site:
   (`X-Frame-Options: SAMEORIGIN`). At build time, `astro.config.mjs` rewrites the
   generated `dist/_headers` **only** when `PUBLIC_THEME_STUDIO_ORIGIN` is one
   exact valid origin (HTTPS, or HTTP on loopback). It replaces that one line
-  with `Content-Security-Policy: frame-ancestors 'self' <origin>` and leaves all
-  other headers untouched. With it unset, the build output is unchanged.
+  with `Content-Security-Policy: frame-ancestors 'self' <studio-origin>
+  <ancestor-origin>` and leaves all other headers untouched. With it unset, the
+  build output is unchanged.
+- `PUBLIC_THEME_STUDIO_ANCESTOR_ORIGIN` is needed only when the Studio is
+  embedded in another page: browsers require **every** ancestor in the frame
+  chain, not just the immediate parent. For the Sanity Dashboard the direct
+  parent is the Studio and the outer page is `https://www.sanity.io`, so set both.
+  An identical or invalid extra value is ignored (the invalid case logs a
+  non-value warning); the default stays the standalone Studio CSP.
+- The extra ancestor only authorizes framing. The site bridge still accepts
+  palette messages only from the exact immediate parent Studio origin; the
+  Dashboard is never trusted to send or receive them.
 - Headers added outside the static build — Cloudflare dashboard rules, a
   reverse proxy, or another middleware — are not touched by this hook. Remove or
-  align their `X-Frame-Options` / CSP `frame-ancestors` for the Studio origin,
-  or the browser will refuse to render the iframe.
+  align their `X-Frame-Options` / CSP `frame-ancestors` for every ancestor, or
+  the browser will refuse to render the iframe.
 - `astro dev` does not serve `_headers`, so local development needs no framing
   setup.
 
@@ -531,11 +542,34 @@ Sanity webhook ─┴─▶ Cloudflare Workers Builds (git integration)
 | `PUBLIC_SANITY_DATASET` | Baked into the build (public) |
 | `PUBLIC_SITE_URL` | Canonical origin, e.g. `https://www.sarazamecznik.com` — also drives the sitemap |
 | `FORMSPREE_URL` | Contact form endpoint (public by design) |
+| `PUBLIC_THEME_STUDIO_ORIGIN` | Exact Studio origin allowed to frame the site (see below); unset keeps `X-Frame-Options: SAMEORIGIN` |
+| `PUBLIC_THEME_STUDIO_ANCESTOR_ORIGIN` | Optional outer page embedding the Studio, e.g. `https://www.sanity.io`; only used when the Studio origin is valid |
 
    These are **build** variables: the build fails fast with `Missing Sanity credentials`
    if the first two are absent. Setting them under Settings → Variables & Secrets
    (runtime), or as `vars` in `wrangler.jsonc`, does nothing — a prerendered site reads
    nothing at request time.
+
+   **Theme preview framing (Sanity Dashboard).** To let the Dashboard embed the hosted
+   Studio and the Studio embed the site, open **Worker → Settings → Build → Build
+   variables**, environment **Production**, and add exactly:
+
+   - `PUBLIC_THEME_STUDIO_ORIGIN=https://zamec.sanity.studio`
+   - `PUBLIC_THEME_STUDIO_ANCESTOR_ORIGIN=https://www.sanity.io`
+
+   Then redeploy/rebuild **only the site** (Deployments → retry, or the deploy hook) —
+   no Studio deploy is needed. Verify the real response header:
+
+   ```bash
+   curl -sI https://www.sarazamecznik.com | grep -i '^content-security-policy:'
+   # frame-ancestors 'self' https://zamec.sanity.studio https://www.sanity.io
+   ```
+
+   Both values must be **origins**, not page URLs: `https://www.sanity.io` is valid,
+   `https://www.sanity.io/dashboard/...` is not and is ignored with a warning. A trailing
+   slash is accepted and normalized (`https://zamec.sanity.studio/` is the same origin).
+   For a standalone hosted Studio, omit the ancestor variable; for local loopback, no
+   build variable is needed.
 3. **Sanity webhook** (Manage → API → Webhooks) posting to the Worker's **deploy hook**
    (Settings → Build → Deploy hooks). A static build only picks up content through a
    rebuild, so the hook must re-run the build — the old `repository_dispatch` + GitHub PAT
@@ -600,11 +634,18 @@ The **site** and the **Studio** deploy independently:
 
    The token is exposed only to the deploy step. The workflow checks that every value is
    present and that the preview URL is HTTPS, without printing any values.
-3. On the Cloudflare side, independently set **`PUBLIC_THEME_STUDIO_ORIGIN`** to the hosted
-   Studio origin (`https://your-project.sanity.studio`) in Workers Builds build variables,
-   then rebuild/redeploy the site. Without it, the deployed site keeps
-   `X-Frame-Options: SAMEORIGIN` and the Studio's Theme preview iframe is blocked — see
-   [Site preview](#site-preview-real-pages-draft-colors).
+3. On the Cloudflare side, independently set the site's framing variables in **Worker →
+   Settings → Build → Build variables**, environment **Production**:
+   `PUBLIC_THEME_STUDIO_ORIGIN=https://zamec.sanity.studio` and, when the Studio is
+   opened through the Sanity Dashboard, `PUBLIC_THEME_STUDIO_ANCESTOR_ORIGIN=https://www.sanity.io`.
+   Rebuild/redeploy **only the site** afterwards; no Studio deploy is involved. Without
+   the Studio origin the deployed site keeps `X-Frame-Options: SAMEORIGIN` and the
+   Studio's Theme preview iframe is blocked. Verify with
+   `curl -sI https://www.sarazamecznik.com | grep -i '^content-security-policy:'`.
+   Both values are exact origins, not page URLs; a trailing slash is accepted, and the
+   ancestor variable can be omitted for a standalone Studio. See
+   [Site preview](#site-preview-real-pages-draft-colors) and
+   [Deployment (Cloudflare Workers)](#deployment-cloudflare-workers).
 4. Optionally set `PUBLIC_THEME_STUDIO_ORIGIN` locally too, to smoke-test framing against a
    locally running Studio.
 

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   LOOPBACK_STUDIO_ORIGINS,
   THEME_PREVIEW_PROTOCOL_VERSION,
+  resolveFrameAncestorOrigins,
   createApplyMessage,
   createPingMessage,
   createReadyMessage,
@@ -219,6 +220,47 @@ test("configured origins are exact HTTP(S) origins only", () => {
     "http://127.0.0.1:3333",
     "http://[::1]:3333",
   ]);
+});
+
+test("frame ancestors add at most one validated, deduplicated extra origin", () => {
+  const studio = "https://zamec.sanity.studio";
+
+  assert.deepEqual(resolveFrameAncestorOrigins(studio, undefined), {
+    origins: [studio],
+    invalidAncestor: false,
+  });
+  assert.deepEqual(resolveFrameAncestorOrigins(studio, ""), {
+    origins: [studio],
+    invalidAncestor: false,
+  });
+  // Trailing slash is the same origin; a Dashboard page URL is not an origin.
+  assert.deepEqual(resolveFrameAncestorOrigins(studio, "https://www.sanity.io/"), {
+    origins: [studio, "https://www.sanity.io"],
+    invalidAncestor: false,
+  });
+  assert.deepEqual(
+    resolveFrameAncestorOrigins(studio, "https://www.sanity.io/dashboard?x=1"),
+    { origins: [studio], invalidAncestor: true },
+  );
+  assert.deepEqual(resolveFrameAncestorOrigins(studio, studio), {
+    origins: [studio],
+    invalidAncestor: false,
+  });
+  assert.deepEqual(resolveFrameAncestorOrigins(studio, "https://*.sanity.io"), {
+    origins: [studio],
+    invalidAncestor: true,
+  });
+
+  // A broken Studio origin always keeps the strict default, even with a valid
+  // extra ancestor configured.
+  assert.deepEqual(
+    resolveFrameAncestorOrigins("https://zamec.sanity.studio/path", "https://www.sanity.io"),
+    { origins: null, invalidAncestor: false },
+  );
+  assert.deepEqual(resolveFrameAncestorOrigins("", "https://www.sanity.io"), {
+    origins: null,
+    invalidAncestor: false,
+  });
 });
 
 test("the Studio ping is a versioned probe the bridge can answer", () => {
