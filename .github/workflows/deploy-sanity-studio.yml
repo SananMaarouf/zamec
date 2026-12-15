@@ -1,0 +1,90 @@
+name: Deploy Sanity Studio
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "sanity.config.ts"
+      - "sanity.cli.ts"
+      - "src/sanity/**"
+      - "src/lib/theme-tokens.ts"
+      - "src/lib/google-fonts.ts"
+      - "src/lib/theme-preview-protocol.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - ".github/workflows/deploy-sanity-studio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy hosted Studio
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: sanity-production
+    concurrency:
+      group: sanity-studio-production
+      cancel-in-progress: false
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate deployment configuration
+        env:
+          SANITY_STUDIO_PROJECT_ID: ${{ vars.SANITY_STUDIO_PROJECT_ID }}
+          SANITY_STUDIO_DATASET: ${{ vars.SANITY_STUDIO_DATASET }}
+          SANITY_STUDIO_APP_ID: ${{ vars.SANITY_STUDIO_APP_ID }}
+          SANITY_STUDIO_THEME_PREVIEW_URL: ${{ vars.SANITY_STUDIO_THEME_PREVIEW_URL }}
+        run: |
+          failed=0
+          for name in SANITY_STUDIO_PROJECT_ID SANITY_STUDIO_DATASET SANITY_STUDIO_APP_ID SANITY_STUDIO_THEME_PREVIEW_URL; do
+            value="${!name:-}"
+            if [ -z "$value" ]; then
+              echo "::error::$name is not set. Configure it as an environment variable in the sanity-production environment."
+              failed=1
+            fi
+          done
+          if [ -n "${SANITY_STUDIO_THEME_PREVIEW_URL:-}" ]; then
+            case "$SANITY_STUDIO_THEME_PREVIEW_URL" in
+              https://?*) ;;
+              *)
+                echo "::error::SANITY_STUDIO_THEME_PREVIEW_URL must be the hosted site's HTTPS URL."
+                failed=1
+                ;;
+            esac
+          fi
+          if [ "$failed" -ne 0 ]; then
+            echo "Deployment aborted: required configuration is missing or invalid."
+            exit 1
+          fi
+
+      - name: Deploy Studio
+        env:
+          SANITY_AUTH_TOKEN: ${{ secrets.SANITY_AUTH_TOKEN }}
+          SANITY_STUDIO_PROJECT_ID: ${{ vars.SANITY_STUDIO_PROJECT_ID }}
+          SANITY_STUDIO_DATASET: ${{ vars.SANITY_STUDIO_DATASET }}
+          SANITY_STUDIO_APP_ID: ${{ vars.SANITY_STUDIO_APP_ID }}
+          SANITY_STUDIO_THEME_PREVIEW_URL: ${{ vars.SANITY_STUDIO_THEME_PREVIEW_URL }}
+        run: |
+          if [ -z "${SANITY_AUTH_TOKEN:-}" ]; then
+            echo "::error::SANITY_AUTH_TOKEN is not set. Add it as a secret to the sanity-production environment."
+            exit 1
+          fi
+          npm run sanity:deploy -- --yes --schema-required

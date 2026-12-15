@@ -120,8 +120,12 @@ but submitting shows the "not configured" message.
 
 This template has two config entry points:
 
-1. `.env` (used by Astro integration + `sanity.cli.ts`)
+1. `.env` (used by the Astro integration, and as a fallback by `sanity.cli.ts`)
 2. `sanity.config.ts` (used by Studio config)
+
+`sanity.cli.ts` prefers `SANITY_STUDIO_PROJECT_ID` / `SANITY_STUDIO_DATASET` when they are
+set (as in CI) and otherwise falls back to `PUBLIC_SANITY_PROJECT_ID` /
+`PUBLIC_SANITY_DATASET`, so the CLI and Studio target the same project.
 
 Open `sanity.config.ts` and set:
 
@@ -485,6 +489,7 @@ preservation and the region→token mapping.
 | `npm run cf:dry-run` | `wrangler deploy --dry-run` — shows the asset count without deploying |
 | `npm run cf:deploy` | Build and deploy to Cloudflare (run deliberately) |
 | `npm run sanity:dev` | Run Sanity Studio directly |
+| `npm run sanity:deploy` | Build and deploy the hosted Studio (first run also creates the app) |
 | `npm run sanity:codegen` | Extract schema and generate `src/sanity/sanity.types.ts` |
 | `npm run sanity:cors-add -- <origin> --credentials` | Allow frontend origin in Sanity CORS |
 | `npm run sanity:dataset-list` | Show datasets in current Sanity project |
@@ -508,8 +513,10 @@ Sanity webhook ─┴─▶ Cloudflare Workers Builds (git integration)
 - `public/_headers` — the caching and security headers that used to live in `nginx.conf`.
   Astro copies `public/` into `dist/`, and Workers parses the file at deploy time without
   ever serving it.
-- **No deploy workflow.** Workers Builds owns build + deploy; a GitHub Actions deploy on
-  the same branch would race it for the same Worker script.
+- **No site deploy workflow.** Workers Builds owns the site build + deploy; a GitHub Actions
+  site deploy on the same branch would race it for the same Worker script. The separate
+  [Studio deployment workflow](#deployment-sanity-studio-github-actions) only runs
+  `sanity deploy` and never touches Cloudflare or `dist/`.
 
 ### One-time setup
 
@@ -550,6 +557,59 @@ in the build environment.
 
 The retired container stack (`Dockerfile`, `nginx.conf`, `docker-compose.yml`, both
 workflows) is preserved on the `self-host` branch as the rollback story.
+
+## Deployment (Sanity Studio, GitHub Actions)
+
+The **site** and the **Studio** deploy independently:
+
+- Cloudflare Workers Builds still owns the static site — every push to `main` (and the
+  Sanity webhook/rebuild) runs `npm run build` + `wrangler deploy` as described above.
+- `.github/workflows/deploy-sanity-studio.yml` deploys the hosted Studio in Sanity after
+  Studio-affecting changes on `main`: `sanity.config.ts`, `sanity.cli.ts`, `src/sanity/**`,
+  the shared Studio modules `src/lib/theme-tokens.ts`, `src/lib/google-fonts.ts`,
+  `src/lib/theme-preview-protocol.ts`, dependencies/`package-lock.json`, `tsconfig.json`,
+  and the workflow itself. It can also be run from Actions → **Deploy Sanity Studio** →
+  **Run workflow**, but a manual run is skipped unless it is on `main`.
+- The workflow never builds or deploys the site. Its Studio build/deploy and Cloudflare
+  Workers Builds' site build/deploy run in separate environments, so their use of the
+  `dist/` path does not collide. Deployments are serialized to avoid concurrent
+  `sanity deploy` runs; an in-progress run is not cancelled.
+
+### One-time setup
+
+1. `SANITY_STUDIO_APP_ID` must be the ID of an **existing** hosted Studio; the workflow
+   will not create or guess one.
+   - If the Studio is already hosted, copy the app ID from Sanity Manage (the project's
+     **Studio** tab, or the ID printed by an earlier deploy).
+   - Only for a first-time setup without a hosted Studio, create it locally once; this
+     creates the Sanity app and prints its app ID:
+
+     ```bash
+     npm run sanity:deploy
+     ```
+
+2. In GitHub → Settings → Environments, create **`sanity-production`**. Add:
+
+   | Kind | Name | Purpose |
+   |---|---|---|
+   | Variable | `SANITY_STUDIO_PROJECT_ID` | Same project as the site |
+   | Variable | `SANITY_STUDIO_DATASET` | Same dataset as the site |
+   | Variable | `SANITY_STUDIO_APP_ID` | Existing hosted Studio app ID from step 1 |
+   | Variable | `SANITY_STUDIO_THEME_PREVIEW_URL` | Hosted site's HTTPS URL, e.g. `https://www.example.com` |
+   | Secret | `SANITY_AUTH_TOKEN` | Sanity API token with deploy access (Manage → API → Tokens) |
+
+   The token is exposed only to the deploy step. The workflow checks that every value is
+   present and that the preview URL is HTTPS, without printing any values.
+3. On the Cloudflare side, independently set **`PUBLIC_THEME_STUDIO_ORIGIN`** to the hosted
+   Studio origin (`https://your-project.sanity.studio`) in Workers Builds build variables,
+   then rebuild/redeploy the site. Without it, the deployed site keeps
+   `X-Frame-Options: SAMEORIGIN` and the Studio's Theme preview iframe is blocked — see
+   [Site preview](#site-preview-real-pages-draft-colors).
+4. Optionally set `PUBLIC_THEME_STUDIO_ORIGIN` locally too, to smoke-test framing against a
+   locally running Studio.
+
+`npm ci` installs devDependencies; the Sanity CLI and Studio toolchain are build-time only
+for this static project.
 
 ## Troubleshooting
 
